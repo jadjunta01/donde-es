@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>¿Dónde fue?</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800;900&family=Bangers&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --verde:#00c853; --verde-dark:#009624;
+    --amarillo:#ffd600; --naranja:#ff6d00;
+    --rojo:#ff1744; --azul:#2979ff; --azul-dark:#0040cb;
+    --morado:#d500f9; --oscuro:#0d1117;
+    --oscuro2:#161b22; --oscuro3:#21262d;
+    --texto:#f0f6fc; --texto2:#8b949e;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Nunito',sans-serif; background:var(--oscuro); color:var(--texto); height:100vh; overflow:hidden; }
+
+  #pantalla-carga { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:200; background:var(--oscuro); gap:20px; }
+  .carga-titulo { font-family:'Bangers',cursive; font-size:3em; color:var(--verde); letter-spacing:0.05em; }
+  .carga-sub { color:var(--texto2); font-weight:700; }
+  .carga-barra-wrap { width:300px; height:8px; background:var(--oscuro3); border-radius:4px; overflow:hidden; }
+  .carga-barra { height:100%; background:var(--verde); border-radius:4px; width:0%; transition:width 0.3s; }
+  .carga-error { color:var(--rojo); font-weight:700; text-align:center; max-width:400px; display:none; padding:0 20px; }
+
+  #pantalla-inicio { position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; z-index:100; background:var(--oscuro); overflow:hidden; }
+  .inicio-grid { position:absolute; inset:0; background-image:linear-gradient(rgba(0,200,83,0.05) 1px,transparent 1px),linear-gradient(90deg,rgba(0,200,83,0.05) 1px,transparent 1px); background-size:40px 40px; }
+  .inicio-glow { position:absolute; width:600px; height:600px; border-radius:50%; background:radial-gradient(circle,rgba(0,200,83,0.15) 0%,transparent 70%); top:50%; left:50%; transform:translate(-50%,-50%); pointer-events:none; }
+  .inicio-contenido { position:relative; text-align:center; padding:40px; max-width:600px; }
+  .inicio-badge { display:inline-block; background:var(--verde); color:#000; font-size:0.7em; font-weight:900; letter-spacing:0.2em; text-transform:uppercase; padding:6px 16px; border-radius:20px; margin-bottom:16px; }
+  .inicio-titulo { font-family:'Bangers',cursive; font-size:clamp(5em,14vw,9em); line-height:0.9; letter-spacing:0.03em; color:var(--texto); text-shadow:4px 4px 0 var(--verde),8px 8px 0 rgba(0,200,83,0.3); margin-bottom:8px; }
+  .inicio-titulo span { color:var(--amarillo); text-shadow:4px 4px 0 var(--naranja),8px 8px 0 rgba(255,109,0,0.3); }
+  .inicio-sub { font-size:1em; color:var(--texto2); margin-bottom:10px; }
+  .inicio-stats { display:flex; gap:24px; justify-content:center; margin-bottom:28px; }
+  .inicio-stat-num { font-family:'Bangers',cursive; font-size:2em; color:var(--amarillo); display:block; }
+  .inicio-stat-label { font-size:0.7em; color:var(--texto2); text-transform:uppercase; letter-spacing:0.1em; font-weight:700; }
+  .inicio-form { display:flex; flex-direction:column; align-items:center; gap:12px; max-width:340px; margin:0 auto; }
+  .input-nombre { width:100%; background:var(--oscuro3); border:2px solid var(--verde); border-radius:12px; padding:14px 20px; color:var(--texto); font-family:'Nunito',sans-serif; font-size:1.1em; font-weight:700; outline:none; text-align:center; transition:all 0.2s; }
+  .input-nombre::placeholder { color:var(--texto2); font-weight:400; }
+  .input-nombre:focus { border-color:var(--amarillo); box-shadow:0 0 20px rgba(255,214,0,0.2); }
+  .btn-jugar { width:100%; background:var(--verde); color:#000; border:none; border-radius:12px; padding:16px; font-family:'Nunito',sans-serif; font-size:1.2em; font-weight:900; letter-spacing:0.05em; text-transform:uppercase; cursor:pointer; transition:all 0.15s; box-shadow:0 4px 0 var(--verde-dark); }
+  .btn-jugar:hover:not(:disabled) { transform:translateY(-2px); box-shadow:0 6px 0 var(--verde-dark); }
+  .btn-jugar:disabled { background:var(--oscuro3); color:var(--texto2); box-shadow:none; cursor:not-allowed; }
+  .inicio-licencia { font-size:0.65em; color:var(--texto2); margin-top:14px; line-height:1.8; }
+  .inicio-licencia a { color:var(--verde); text-decoration:none; }
+
+  #pantalla-juego { display:none; position:fixed; inset:0; flex-direction:column; }
+  #hud { flex-shrink:0; padding:10px 20px; display:flex; align-items:center; justify-content:space-between; background:var(--oscuro2); border-bottom:2px solid var(--verde); gap:12px; }
+  .hud-nivel { background:var(--verde); color:#000; font-weight:900; font-size:0.8em; padding:4px 12px; border-radius:20px; text-transform:uppercase; letter-spacing:0.1em; white-space:nowrap; }
+  .hud-ronda { font-size:0.9em; font-weight:700; color:var(--texto2); white-space:nowrap; }
+  .hud-jugador { font-weight:800; color:var(--amarillo); font-size:0.95em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px; }
+  .hud-puntos { font-family:'Bangers',cursive; font-size:1.6em; color:var(--verde); letter-spacing:0.05em; white-space:nowrap; }
+  #juego-cuerpo { flex:1; display:flex; min-height:0; }
+  #foto-fondo { flex:0 0 60%; background-size:cover; background-position:center; background-repeat:no-repeat; position:relative; }
+  .foto-nivel-badge { position:absolute; top:16px; left:16px; background:rgba(0,0,0,0.7); border:2px solid var(--amarillo); color:var(--amarillo); font-weight:900; font-size:0.8em; padding:6px 14px; border-radius:20px; text-transform:uppercase; letter-spacing:0.1em; }
+  #foto-atribucion { position:absolute; bottom:60px; right:8px; background:rgba(0,0,0,0.6); color:rgba(255,255,255,0.75); font-size:0.62em; padding:3px 8px; border-radius:4px; max-width:260px; text-align:right; }
+  #foto-atribucion a { color:rgba(255,255,255,0.9); text-decoration:none; }
+  #area-pistas { position:absolute; bottom:10px; left:10px; right:10px; display:flex; flex-direction:column; gap:6px; }
+  #pista-texto { background:rgba(13,17,23,0.93); border:1px solid var(--morado); border-radius:10px; padding:10px 14px; font-size:0.82em; font-weight:700; color:var(--texto); display:none; }
+  .pista-num { color:var(--morado); font-size:0.75em; text-transform:uppercase; letter-spacing:0.1em; margin-bottom:4px; display:block; }
+  .pista-penalizacion { color:var(--rojo); font-size:0.75em; margin-top:4px; display:block; }
+  #btn-pista { align-self:flex-start; background:rgba(0,0,0,0.8); border:2px solid var(--morado); color:var(--morado); font-family:'Nunito',sans-serif; font-weight:900; font-size:0.82em; padding:7px 14px; border-radius:20px; cursor:pointer; transition:all 0.2s; }
+  #btn-pista:hover:not(:disabled) { background:var(--morado); color:#fff; }
+  #btn-pista:disabled { border-color:var(--oscuro3); color:var(--texto2); cursor:not-allowed; background:transparent; }
+  #panel-derecho { flex:0 0 40%; display:flex; flex-direction:column; background:var(--oscuro2); padding:14px; gap:10px; overflow:hidden; border-left:2px solid var(--oscuro3); }
+  .panel-titulo { font-family:'Bangers',cursive; font-size:1.4em; color:var(--texto); letter-spacing:0.05em; text-align:center; flex-shrink:0; }
+  .panel-titulo span { color:var(--verde); }
+  #input-lugar { flex-shrink:0; width:100%; background:var(--oscuro3); border:2px solid var(--oscuro3); border-radius:10px; padding:10px 14px; color:var(--texto); font-family:'Nunito',sans-serif; font-size:0.95em; font-weight:700; outline:none; transition:border-color 0.2s; }
+  #input-lugar::placeholder { color:var(--texto2); font-weight:400; }
+  #input-lugar:focus { border-color:var(--azul); }
+  #mapa-container { flex:1; min-height:0; border-radius:10px; overflow:hidden; border:2px solid var(--oscuro3); position:relative; }
+  #mapa { width:100%; height:100%; }
+  .mapa-hint { position:absolute; top:8px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.8); color:var(--texto); font-size:0.72em; font-weight:700; padding:5px 14px; border-radius:20px; pointer-events:none; z-index:500; white-space:nowrap; border:1px solid var(--oscuro3); }
+  #btn-adivinar { flex-shrink:0; background:var(--naranja); color:#fff; border:none; border-radius:10px; padding:14px; font-family:'Nunito',sans-serif; font-size:1em; font-weight:900; letter-spacing:0.05em; text-transform:uppercase; cursor:pointer; transition:all 0.15s; width:100%; box-shadow:0 4px 0 #c43c00; }
+  #btn-adivinar:hover:not(:disabled) { transform:translateY(-2px); box-shadow:0 6px 0 #c43c00; }
+  #btn-adivinar:disabled { background:var(--oscuro3); color:var(--texto2); box-shadow:none; cursor:not-allowed; }
+
+  #pantalla-resultado { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.97); z-index:50; flex-direction:column; align-items:center; justify-content:flex-start; overflow-y:auto; padding:16px 20px; gap:12px; }
+  #mapa-resultado { width:100%; max-width:520px; height:200px; border-radius:12px; border:2px solid var(--verde); flex-shrink:0; }
+  .resultado-emoji { font-size:2.5em; }
+  .resultado-titulo { font-family:'Bangers',cursive; font-size:2.2em; letter-spacing:0.05em; text-align:center; }
+  .resultado-lugar { font-size:0.9em; color:var(--texto2); text-align:center; }
+  .resultado-lugar strong { color:var(--amarillo); }
+  .respuesta-nombre { font-size:0.85em; text-align:center; font-weight:700; }
+  .correcto{color:var(--verde);} .incorrecto{color:var(--rojo);}
+  .resultado-stats { display:flex; gap:20px; justify-content:center; }
+  .stat-item { text-align:center; }
+  .stat-valor { font-family:'Bangers',cursive; font-size:2.4em; display:block; letter-spacing:0.05em; }
+  .stat-label { font-size:0.65em; text-transform:uppercase; letter-spacing:0.15em; color:var(--texto2); font-weight:700; }
+  .resultado-info { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:520px; }
+  .info-chip { background:var(--oscuro3); border-radius:20px; padding:5px 12px; font-size:0.78em; font-weight:700; display:flex; align-items:center; gap:5px; }
+  .info-chip span { color:var(--texto2); }
+  .resultado-botones { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  #btn-audio { background:var(--morado); color:#fff; border:none; border-radius:10px; padding:10px 20px; font-family:'Nunito',sans-serif; font-size:0.85em; font-weight:900; cursor:pointer; display:none; }
+  #btn-ficha { background:var(--azul); color:#fff; border:none; border-radius:10px; padding:10px 20px; font-family:'Nunito',sans-serif; font-size:0.85em; font-weight:900; cursor:pointer; display:none; text-decoration:none; }
+  #btn-sig-ronda { background:var(--azul); color:#fff; border:none; border-radius:10px; padding:12px 36px; font-family:'Nunito',sans-serif; font-size:0.95em; font-weight:900; letter-spacing:0.05em; text-transform:uppercase; cursor:pointer; transition:all 0.15s; box-shadow:0 4px 0 var(--azul-dark); }
+  #btn-sig-ronda:hover { transform:translateY(-2px); box-shadow:0 6px 0 var(--azul-dark); }
+
+  #pantalla-internivel { display:none; position:fixed; inset:0; background:var(--oscuro); z-index:60; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:40px; text-align:center; overflow:hidden; }
+  .internivel-bg { position:absolute; inset:0; background-image:linear-gradient(rgba(41,121,255,0.05) 1px,transparent 1px),linear-gradient(90deg,rgba(41,121,255,0.05) 1px,transparent 1px); background-size:40px 40px; }
+  .internivel-glow { position:absolute; width:500px; height:500px; border-radius:50%; background:radial-gradient(circle,rgba(41,121,255,0.12) 0%,transparent 70%); top:50%; left:50%; transform:translate(-50%,-50%); pointer-events:none; }
+  .internivel-contenido { position:relative; }
+  .internivel-badge { display:inline-block; background:var(--azul); color:#fff; font-size:0.7em; font-weight:900; letter-spacing:0.2em; text-transform:uppercase; padding:6px 16px; border-radius:20px; margin-bottom:16px; }
+  .internivel-titulo { font-family:'Bangers',cursive; font-size:clamp(3em,8vw,5em); letter-spacing:0.05em; margin-bottom:8px; color:var(--texto); }
+  .internivel-puntos { font-family:'Bangers',cursive; font-size:clamp(4em,10vw,6em); color:var(--amarillo); text-shadow:3px 3px 0 var(--naranja); letter-spacing:0.05em; line-height:1; margin:10px 0; }
+  .internivel-sub { font-size:1em; color:var(--texto2); margin-bottom:24px; }
+  .internivel-proximo { font-size:1em; color:var(--texto2); margin-bottom:8px; font-weight:700; }
+  .internivel-proximo span { color:var(--morado); }
+  #btn-sig-nivel { background:var(--morado); color:#fff; border:none; border-radius:12px; padding:16px 50px; font-family:'Nunito',sans-serif; font-size:1.1em; font-weight:900; letter-spacing:0.05em; text-transform:uppercase; cursor:pointer; transition:all 0.15s; box-shadow:0 4px 0 #9500c9; }
+  #btn-sig-nivel:hover { transform:translateY(-2px); box-shadow:0 6px 0 #9500c9; }
+
+  #pantalla-final { display:none; position:fixed; inset:0; background:var(--oscuro); z-index:100; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:30px; text-align:center; overflow-y:auto; }
+  .final-bg { position:absolute; inset:0; background-image:linear-gradient(rgba(255,214,0,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,214,0,0.04) 1px,transparent 1px); background-size:40px 40px; }
+  .final-glow { position:absolute; width:600px; height:600px; border-radius:50%; background:radial-gradient(circle,rgba(255,214,0,0.1) 0%,transparent 70%); top:50%; left:50%; transform:translate(-50%,-50%); pointer-events:none; }
+  .final-contenido { position:relative; width:100%; max-width:600px; }
+  .final-titulo { font-family:'Bangers',cursive; font-size:clamp(3em,8vw,5em); letter-spacing:0.05em; color:var(--texto); margin-bottom:4px; }
+  .final-puntuacion { font-family:'Bangers',cursive; font-size:clamp(5em,14vw,8em); color:var(--amarillo); text-shadow:4px 4px 0 var(--naranja),8px 8px 0 rgba(255,109,0,0.3); letter-spacing:0.05em; line-height:1; }
+  .final-de { font-size:0.9em; color:var(--texto2); margin-bottom:4px; font-weight:700; }
+  .final-mensaje { font-size:0.95em; color:var(--texto); max-width:400px; margin:0 auto 16px; font-weight:700; }
+  .ranking-titulo { font-family:'Bangers',cursive; font-size:1.8em; letter-spacing:0.05em; color:var(--amarillo); margin-bottom:10px; }
+  .ranking-tabla { width:100%; max-width:400px; margin:0 auto 16px; border-collapse:collapse; }
+  .ranking-tabla tr { border-bottom:1px solid var(--oscuro3); }
+  .ranking-tabla td { padding:10px 14px; font-weight:700; }
+  .ranking-pos { font-family:'Bangers',cursive; font-size:1.5em; width:40px; text-align:center; }
+  .pos-1{color:var(--amarillo);} .pos-2{color:#aaa;} .pos-3{color:#cd7f32;}
+  .ranking-nombre { text-align:left; }
+  .ranking-score { text-align:right; font-family:'Bangers',cursive; font-size:1.4em; color:var(--verde); }
+  .ranking-nuevo { background:rgba(0,200,83,0.1); border-left:3px solid var(--verde) !important; }
+  .final-botones { display:flex; gap:14px; justify-content:center; flex-wrap:wrap; }
+  .btn-final { padding:14px 32px; border-radius:10px; font-family:'Nunito',sans-serif; font-size:0.95em; font-weight:900; letter-spacing:0.05em; text-transform:uppercase; cursor:pointer; transition:all 0.15s; border:none; }
+  .btn-final-verde { background:var(--verde); color:#000; box-shadow:0 4px 0 var(--verde-dark); }
+  .btn-final-verde:hover { transform:translateY(-2px); }
+  .btn-final-gris { background:var(--oscuro3); color:var(--texto); }
+
+  @keyframes fadeUp{from{opacity:0;transform:translateY(30px);}to{opacity:1;transform:translateY(0);}}
+  .fade-up{animation:fadeUp 0.4s ease forwards;}
+</style>
+</head>
+<body>
+
+<div id="pantalla-carga">
+  <div class="carga-titulo">¿Dónde fue?</div>
+  <div class="carga-sub" id="carga-texto">Cargando localizaciones...</div>
+  <div class="carga-barra-wrap"><div class="carga-barra" id="carga-barra"></div></div>
+  <div class="carga-error" id="carga-error"></div>
+</div>
+
+<div id="pantalla-inicio">
+  <div class="inicio-grid"></div>
+  <div class="inicio-glow"></div>
+  <div class="inicio-contenido fade-up">
+    <div class="inicio-badge">IES Sierra de Santa Bárbara · Plasencia</div>
+    <h1 class="inicio-titulo">¿Dónde<br><span>fue?</span></h1>
+    <p class="inicio-sub">Adivina dónde se tomó cada foto. ¡Pincha en el mapa!</p>
+    <div class="inicio-stats">
+      <div class="inicio-stat">
+        <span class="inicio-stat-num" id="stat-total-locs">—</span>
+        <span class="inicio-stat-label">localizaciones</span>
+      </div>
+      <div class="inicio-stat">
+        <span class="inicio-stat-num">14</span>
+        <span class="inicio-stat-label">fotos por partida</span>
+      </div>
+      <div class="inicio-stat">
+        <span class="inicio-stat-num">3</span>
+        <span class="inicio-stat-label">niveles</span>
+      </div>
+    </div>
+    <div class="inicio-form">
+      <input type="text" id="nombre-jugador" class="input-nombre" placeholder="Escribe tu nombre..." maxlength="20" oninput="checkNombre()">
+      <button class="btn-jugar" id="btn-jugar" onclick="iniciarJuego()" disabled>¡Jugar!</button>
+    </div>
+    <p class="inicio-licencia">
+      Proyecto educativo del IES Sierra de Santa Bárbara &nbsp;·&nbsp;
+      Licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank">CC BY-SA 4.0</a><br>
+      Mapas: <a href="https://leafletjs.com" target="_blank">Leaflet</a> &nbsp;·&nbsp;
+      Datos cartográficos: <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>
+    </p>
+  </div>
+</div>
+
+<div id="pantalla-juego">
+  <div id="hud">
+    <span class="hud-nivel" id="hud-nivel">Nivel 1</span>
+    <span class="hud-ronda" id="hud-ronda">Foto 1/5</span>
+    <span class="hud-jugador" id="hud-jugador"></span>
+    <span class="hud-puntos" id="hud-puntos">0 pts</span>
+  </div>
+  <div id="juego-cuerpo">
+    <div id="foto-fondo">
+      <div class="foto-nivel-badge" id="foto-nivel-badge">Nivel 1</div>
+      <div id="foto-atribucion"></div>
+      <div id="area-pistas">
+        <div id="pista-texto"></div>
+        <button id="btn-pista" onclick="mostrarPista()">💡 Pista (-50 pts)</button>
+      </div>
+    </div>
+    <div id="panel-derecho">
+      <p class="panel-titulo">📍 <span>¿Dónde fue esta foto?</span></p>
+      <input type="text" id="input-lugar" placeholder="Nombre del lugar (opcional)..." maxlength="80">
+      <div id="mapa-container">
+        <div class="mapa-hint">👆 Pincha en el mapa</div>
+        <div id="mapa"></div>
+      </div>
+      <button id="btn-adivinar" onclick="comprobarRespuesta()" disabled>🎯 Confirmar respuesta</button>
+    </div>
+  </div>
+</div>
+
+<div id="pantalla-resultado">
+  <div id="mapa-resultado"></div>
+  <div class="resultado-emoji" id="resultado-emoji">🎯</div>
+  <h2 class="resultado-titulo" id="resultado-titulo">¡Increíble!</h2>
+  <p class="resultado-lugar" id="resultado-lugar"></p>
+  <p class="respuesta-nombre" id="respuesta-nombre-eval" style="display:none"></p>
+  <div class="resultado-stats">
+    <div class="stat-item">
+      <span class="stat-valor" id="stat-distancia" style="color:var(--azul)">—</span>
+      <span class="stat-label">km distancia</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-valor" id="stat-puntos-ronda" style="color:var(--verde)">+0</span>
+      <span class="stat-label">puntos</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-valor" id="stat-total" style="color:var(--amarillo)">0</span>
+      <span class="stat-label">total</span>
+    </div>
+  </div>
+  <div class="resultado-info" id="resultado-info"></div>
+  <div class="resultado-botones">
+    <button id="btn-audio" onclick="reproducirAudio()">🔊 Escuchar guía</button>
+    <a id="btn-ficha" target="_blank">📄 Ver ficha turística</a>
+    <button id="btn-sig-ronda" onclick="siguienteRonda()">Siguiente →</button>
+  </div>
+</div>
+
+<div id="pantalla-internivel">
+  <div class="internivel-bg"></div>
+  <div class="internivel-glow"></div>
+  <div class="internivel-contenido fade-up">
+    <div class="internivel-badge" id="internivel-badge">Nivel 1 completado</div>
+    <h2 class="internivel-titulo">¡Nivel superado!</h2>
+    <div class="internivel-puntos" id="internivel-puntos">0</div>
+    <p class="internivel-sub">puntos acumulados</p>
+    <p class="internivel-proximo">A continuación: <span id="internivel-proximo-texto">Nivel 2</span></p>
+    <button id="btn-sig-nivel" onclick="siguienteNivel()">Siguiente nivel →</button>
+  </div>
+</div>
+
+<div id="pantalla-final">
+  <div class="final-bg"></div>
+  <div class="final-glow"></div>
+  <div class="final-contenido fade-up">
+    <h2 class="final-titulo">🏁 ¡Fin del juego!</h2>
+    <div class="final-puntuacion" id="final-puntuacion">0</div>
+    <p class="final-de">de <span id="final-max-pts">14000</span> puntos posibles</p>
+    <p class="final-mensaje" id="final-mensaje"></p>
+    <h3 class="ranking-titulo">🏆 Hall of Fame</h3>
+    <table class="ranking-tabla" id="ranking-tabla"></table>
+    <div class="final-botones">
+      <button class="btn-final btn-final-verde" onclick="reiniciarJuego()">🔄 Jugar de nuevo</button>
+      <button class="btn-final btn-final-gris" onclick="volverInicio()">🏠 Inicio</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SHEET_ID = '1obb5iX9Z9N7pZCr6rQhLD5NuvwjhejOBYOI7UZvjmgU';
+const FOTOS_POR_NIVEL = [5, 5, 4];
+const PENALIZACION_PISTAS = [50, 100, 150];
+
+let todasLasLocs = [];
+let partida = [[], [], []];
+let nivelActual = 0;
+let fotoActual = 0;
+let puntuacionTotal = 0;
+let marcadorJugador = null;
+let mapaJuego = null;
+let mapaResultadoInstance = null;
+let nombreJugador = '';
+let pistaActual = 0;
+let penalizacionPistas = 0;
+let audioActual = null;
+
+async function cargarDatos() {
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json`;
+  try {
+    setBarra(20);
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error('No se pudo acceder a la hoja');
+    setBarra(50);
+    const text = await resp.text();
+    const json = JSON.parse(text.substring(47).slice(0, -2));
+    const filas = json.table.rows;
+    setBarra(80);
+    todasLasLocs = filas.map(f => ({
+      nombre:     val(f,0), municipio:  val(f,1), provincia:  val(f,2),
+      lat:        parseFloat(val(f,3)), lng: parseFloat(val(f,4)),
+      nivel:      parseInt(val(f,5)) || 1,
+      foto:       val(f,6),
+      pista1:     val(f,7), pista2: val(f,8), pista3: val(f,9),
+      tipo:       val(f,10), duracion: val(f,11), epoca: val(f,12),
+      precio:     val(f,13), turista: val(f,14),
+      audio:      val(f,15), ficha_pdf: val(f,16),
+      foto_autor: val(f,17), foto_url: val(f,18)
+    })).filter(l => l.nombre && !isNaN(l.lat) && !isNaN(l.lng));
+    setBarra(100);
+    document.getElementById('stat-total-locs').textContent = todasLasLocs.length;
+    setTimeout(mostrarInicio, 400);
+  } catch(e) {
+    document.getElementById('carga-error').style.display = 'block';
+    document.getElementById('carga-error').textContent = 'Error al cargar los datos. Comprueba que la hoja de Google Sheets es pública. (' + e.message + ')';
+    document.getElementById('carga-texto').textContent = '';
+  }
+}
+
+function val(fila, col) {
+  try { return fila.c[col] && fila.c[col].v !== null ? String(fila.c[col].v) : ''; }
+  catch { return ''; }
+}
+
+function setBarra(pct) { document.getElementById('carga-barra').style.width = pct + '%'; }
+
+function mostrarInicio() {
+  document.getElementById('pantalla-carga').style.display = 'none';
+  document.getElementById('pantalla-inicio').style.display = 'flex';
+}
+
+function seleccionarPartida() {
+  partida = [[], [], []];
+  for (let niv = 1; niv <= 3; niv++) {
+    const pool = todasLasLocs.filter(l => l.nivel === niv);
+    const n = FOTOS_POR_NIVEL[niv-1];
+    partida[niv-1] = pool.sort(() => Math.random() - 0.5).slice(0, Math.min(n, pool.length));
+  }
+  for (let niv = 0; niv < 3; niv++) {
+    const faltan = FOTOS_POR_NIVEL[niv] - partida[niv].length;
+    if (faltan > 0) {
+      const usadas = partida.flat().map(l => l.nombre);
+      const resto = todasLasLocs.filter(l => !usadas.includes(l.nombre)).sort(() => Math.random()-0.5).slice(0, faltan);
+      partida[niv] = partida[niv].concat(resto);
+    }
+  }
+}
+
+function checkNombre() {
+  document.getElementById('btn-jugar').disabled = document.getElementById('nombre-jugador').value.trim().length === 0;
+}
+
+function iniciarJuego() {
+  nombreJugador = document.getElementById('nombre-jugador').value.trim();
+  if (!nombreJugador) return;
+  seleccionarPartida();
+  nivelActual = 0; fotoActual = 0; puntuacionTotal = 0;
+  document.getElementById('pantalla-inicio').style.display = 'none';
+  document.getElementById('pantalla-juego').style.display = 'flex';
+  document.getElementById('hud-jugador').textContent = nombreJugador;
+  if (!mapaJuego) inicializarMapa();
+  setTimeout(() => mapaJuego.invalidateSize(), 100);
+  cargarFotoActual();
+}
+
+function inicializarMapa() {
+  mapaJuego = L.map('mapa', { zoomControl: true }).setView([39.4, -6.0], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(mapaJuego);
+  mapaJuego.on('click', function(e) {
+    if (marcadorJugador) mapaJuego.removeLayer(marcadorJugador);
+    marcadorJugador = L.marker(e.latlng, {
+      icon: L.divIcon({ html: '<div style="background:#ff6d00;width:20px;height:20px;border-radius:50%;border:3px solid white;box-shadow:0 2px 10px rgba(255,109,0,0.6)"></div>', iconSize:[20,20], iconAnchor:[10,10], className:'' })
+    }).addTo(mapaJuego);
+    document.getElementById('btn-adivinar').disabled = false;
+  });
+}
+
+function getFotoActual() { return partida[nivelActual][fotoActual]; }
+
+function cargarFotoActual() {
+  const loc = getFotoActual();
+  marcadorJugador = null; pistaActual = 0; penalizacionPistas = 0;
+  document.getElementById('btn-adivinar').disabled = true;
+  document.getElementById('input-lugar').value = '';
+  document.getElementById('pista-texto').style.display = 'none';
+  document.getElementById('pista-texto').innerHTML = '';
+
+  const tienePistas = loc.pista1 || loc.pista2 || loc.pista3;
+  const btnPista = document.getElementById('btn-pista');
+  btnPista.disabled = !tienePistas;
+  btnPista.textContent = '💡 Pista (-50 pts)';
+
+  if (loc.foto) document.getElementById('foto-fondo').style.backgroundImage = `url('${loc.foto}')`;
+  else document.getElementById('foto-fondo').style.backgroundImage = 'none';
+
+  const atrib = document.getElementById('foto-atribucion');
+  if (loc.foto_autor) {
+    atrib.innerHTML = loc.foto_url ? `📷 <a href="${loc.foto_url}" target="_blank">${loc.foto_autor}</a>` : `📷 ${loc.foto_autor}`;
+  } else { atrib.innerHTML = ''; }
+
+  const nivNombre = `Nivel ${nivelActual+1}`;
+  const nivDesc = ['Los más conocidos','Dificultad media','Los más difíciles'][nivelActual];
+  document.getElementById('hud-nivel').textContent = nivNombre;
+  document.getElementById('hud-ronda').textContent = `Foto ${fotoActual+1}/${partida[nivelActual].length}`;
+  document.getElementById('hud-puntos').textContent = `${puntuacionTotal} pts`;
+  document.getElementById('foto-nivel-badge').textContent = `${nivNombre} · ${nivDesc}`;
+
+  if (mapaJuego) {
+    mapaJuego.eachLayer(l => { if (l instanceof L.Marker) mapaJuego.removeLayer(l); });
+    mapaJuego.setView([39.4, -6.0], 5);
+  }
+  document.getElementById('input-lugar').oninput = function() {
+    if (this.value.trim().length > 0 || marcadorJugador) document.getElementById('btn-adivinar').disabled = false;
+  };
+}
+
+function mostrarPista() {
+  const loc = getFotoActual();
+  const pistas = [loc.pista1, loc.pista2, loc.pista3].filter(p => p);
+  if (pistaActual >= pistas.length) return;
+  pistaActual++;
+  const pen = PENALIZACION_PISTAS[pistaActual-1];
+  penalizacionPistas += pen;
+  const el = document.getElementById('pista-texto');
+  el.style.display = 'block';
+  el.innerHTML = `<span class="pista-num">Pista ${pistaActual}/${pistas.length}</span>${pistas[pistaActual-1]}<span class="pista-penalizacion">-${pen} pts por usar esta pista</span>`;
+  const btn = document.getElementById('btn-pista');
+  if (pistaActual >= pistas.length) { btn.disabled = true; btn.textContent = '💡 Sin más pistas'; }
+  else { btn.textContent = `💡 Otra pista (-${PENALIZACION_PISTAS[pistaActual]} pts)`; }
+}
+
+function calcularDistanciaKm(lat1,lng1,lat2,lng2) {
+  const R=6371, dLat=(lat2-lat1)*Math.PI/180, dLng=(lng2-lng1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function calcularPuntosUbicacion(d) { return Math.round(Math.max(0, 800*Math.exp(-d/80))); }
+
+function evaluarNombre(input, real) {
+  if (!input||!input.trim()) return {puntos:0, mensaje:null};
+  const n = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+  const u=n(input), r=n(real);
+  if (r.includes(u)||u.includes(r)||u.split(' ').some(w=>w.length>3&&r.includes(w)))
+    return {puntos:200, mensaje:'✅ ¡Nombre correcto! +200 pts extra'};
+  return {puntos:0, mensaje:'❌ El nombre no coincide'};
+}
+
+function comprobarRespuesta() {
+  const loc = getFotoActual();
+  let puntosUbic=0, distancia=null;
+  if (marcadorJugador) {
+    const pos = marcadorJugador.getLatLng();
+    distancia = calcularDistanciaKm(pos.lat,pos.lng,loc.lat,loc.lng);
+    puntosUbic = calcularPuntosUbicacion(distancia);
+  }
+  const evalNombre = evaluarNombre(document.getElementById('input-lugar').value, loc.nombre);
+  const puntosRonda = Math.max(0, puntosUbic + evalNombre.puntos - penalizacionPistas);
+  puntuacionTotal += puntosRonda;
+  mostrarResultado(loc, distancia, puntosRonda, evalNombre);
+}
+
+function mostrarResultado(loc, distancia, puntos, evalNombre) {
+  document.getElementById('pantalla-juego').style.display = 'none';
+  document.getElementById('pantalla-resultado').style.display = 'flex';
+
+  const mr = document.getElementById('mapa-resultado');
+  if (mapaResultadoInstance) { mapaResultadoInstance.remove(); mapaResultadoInstance = null; }
+  mr.innerHTML = '';
+  const m = L.map(mr, {zoomControl:false});
+  mapaResultadoInstance = m;
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(m);
+  L.marker([loc.lat,loc.lng], {icon:L.divIcon({html:'<div style="background:#00c853;width:22px;height:22px;border-radius:50%;border:3px solid white;box-shadow:0 2px 10px rgba(0,200,83,0.6)"></div>',iconSize:[22,22],iconAnchor:[11,11],className:''})})
+    .addTo(m).bindPopup(`<strong>${loc.nombre}</strong>${loc.municipio?'<br>'+loc.municipio:''}`).openPopup();
+  if (marcadorJugador) {
+    const pos = marcadorJugador.getLatLng();
+    L.marker([pos.lat,pos.lng],{icon:L.divIcon({html:'<div style="background:#ff6d00;width:20px;height:20px;border-radius:50%;border:3px solid white;box-shadow:0 2px 10px rgba(255,109,0,0.6)"></div>',iconSize:[20,20],iconAnchor:[10,10],className:''})}).addTo(m);
+    L.polyline([[pos.lat,pos.lng],[loc.lat,loc.lng]],{color:'#ff6d00',dashArray:'6,6',weight:2}).addTo(m);
+    m.fitBounds([[pos.lat,pos.lng],[loc.lat,loc.lng]],{padding:[30,30]});
+  } else { m.setView([loc.lat,loc.lng],9); }
+  setTimeout(()=>m.invalidateSize(),100);
+
+  document.getElementById('resultado-lugar').innerHTML = `Era: <strong>${loc.nombre}</strong>${loc.municipio?' · '+loc.municipio:''}${loc.provincia?' ('+loc.provincia+')':''}`;
+  document.getElementById('stat-distancia').textContent = distancia!==null?Math.round(distancia):'—';
+  document.getElementById('stat-puntos-ronda').textContent = `+${puntos}`;
+  document.getElementById('stat-total').textContent = puntuacionTotal;
+
+  let emoji,titulo,color;
+  if(puntos>=800){emoji='🎯';titulo='¡Increíble!';color='var(--verde)';}
+  else if(puntos>=500){emoji='🔥';titulo='¡Muy bien!';color='var(--naranja)';}
+  else if(puntos>=200){emoji='👍';titulo='No está mal';color='var(--azul)';}
+  else{emoji='😅';titulo='¡Sigue intentándolo!';color='var(--rojo)';}
+  document.getElementById('resultado-emoji').textContent = emoji;
+  document.getElementById('resultado-titulo').textContent = titulo;
+  document.getElementById('resultado-titulo').style.color = color;
+
+  const evalEl = document.getElementById('respuesta-nombre-eval');
+  if(evalNombre.mensaje){evalEl.textContent=evalNombre.mensaje;evalEl.className='respuesta-nombre '+(evalNombre.puntos>0?'correcto':'incorrecto');evalEl.style.display='block';}
+  else{evalEl.style.display='none';}
+
+  const infoDiv = document.getElementById('resultado-info');
+  infoDiv.innerHTML='';
+  [[`🏛️`,loc.tipo],[`⏱️`,loc.duracion],[`📅`,loc.epoca],[`💶`,loc.precio],[`👥`,loc.turista]]
+    .filter(([,v])=>v)
+    .forEach(([icon,texto])=>{
+      const chip=document.createElement('div');
+      chip.className='info-chip';
+      chip.innerHTML=`${icon} <span>${texto}</span>`;
+      infoDiv.appendChild(chip);
+    });
+
+  const btnAudio = document.getElementById('btn-audio');
+  const btnFicha = document.getElementById('btn-ficha');
+  if(loc.audio){btnAudio.style.display='inline-block';audioActual=loc.audio;}else{btnAudio.style.display='none';audioActual=null;}
+  if(loc.ficha_pdf){btnFicha.style.display='inline-block';btnFicha.href=loc.ficha_pdf;}else{btnFicha.style.display='none';}
+
+  const esUltimaFoto = fotoActual+1>=partida[nivelActual].length;
+  const esUltimoNivel = nivelActual+1>=partida.length;
+  document.getElementById('btn-sig-ronda').textContent = esUltimaFoto?(esUltimoNivel?'🏁 Ver resultado final':'⚡ Siguiente nivel'):'Siguiente foto →';
+}
+
+function reproducirAudio() { if(audioActual) window.open(audioActual,'_blank'); }
+
+function siguienteRonda() {
+  document.getElementById('pantalla-resultado').style.display='none';
+  fotoActual++;
+  if(fotoActual>=partida[nivelActual].length){
+    if(nivelActual+1>=partida.length){mostrarFinal();}
+    else{mostrarInterNivel();}
+  } else {
+    document.getElementById('pantalla-juego').style.display='flex';
+    setTimeout(()=>mapaJuego.invalidateSize(),100);
+    cargarFotoActual();
+  }
+}
+
+function mostrarInterNivel() {
+  document.getElementById('pantalla-internivel').style.display='flex';
+  document.getElementById('internivel-badge').textContent=`Nivel ${nivelActual+1} completado`;
+  document.getElementById('internivel-puntos').textContent=puntuacionTotal;
+  const desc=['Los más conocidos','Dificultad media','Los más difíciles'][nivelActual+1]||'';
+  document.getElementById('internivel-proximo-texto').textContent=`Nivel ${nivelActual+2}: ${desc}`;
+}
+
+function siguienteNivel() {
+  nivelActual++;fotoActual=0;
+  document.getElementById('pantalla-internivel').style.display='none';
+  document.getElementById('pantalla-juego').style.display='flex';
+  setTimeout(()=>mapaJuego.invalidateSize(),100);
+  cargarFotoActual();
+}
+
+function getRanking(){try{return JSON.parse(localStorage.getItem('dondefue_ranking')||'[]');}catch{return [];}}
+function guardarRanking(r){localStorage.setItem('dondefue_ranking',JSON.stringify(r));}
+function actualizarRanking(nombre,puntos){
+  let r=getRanking();r.push({nombre,puntos});r.sort((a,b)=>b.puntos-a.puntos);r=r.slice(0,3);guardarRanking(r);return r;
+}
+
+function mostrarFinal() {
+  const totalFotos=FOTOS_POR_NIVEL.reduce((a,b)=>a+b,0);
+  const maxPts=totalFotos*1000;
+  const ranking=actualizarRanking(nombreJugador,puntuacionTotal);
+  document.getElementById('pantalla-final').style.display='flex';
+  document.getElementById('final-puntuacion').textContent=puntuacionTotal;
+  document.getElementById('final-max-pts').textContent=maxPts.toLocaleString();
+  const p=puntuacionTotal/maxPts;
+  let msg;
+  if(p>=0.8)msg='🌟 ¡Eres un experto en turismo extremeño!';
+  else if(p>=0.6)msg='🔥 ¡Muy buen resultado! Casi en el top.';
+  else if(p>=0.4)msg='👍 Buen intento. ¡Con más excursiones mejorarás!';
+  else if(p>=0.2)msg='😅 Hay Extremadura por descubrir. ¡Apúntate a las excursiones!';
+  else msg='🗺️ El mundo es grande. ¡Empieza por Extremadura!';
+  document.getElementById('final-mensaje').textContent=msg;
+  const medallas=['🥇','🥈','🥉'];
+  const tabla=document.getElementById('ranking-tabla');tabla.innerHTML='';
+  ranking.forEach((e,i)=>{
+    const esNuevo=e.nombre===nombreJugador&&e.puntos===puntuacionTotal;
+    const tr=document.createElement('tr');
+    if(esNuevo)tr.className='ranking-nuevo';
+    tr.innerHTML=`<td class="ranking-pos pos-${i+1}">${medallas[i]}</td><td class="ranking-nombre">${e.nombre}${esNuevo?' ⬅️':''}</td><td class="ranking-score">${e.puntos} pts</td>`;
+    tabla.appendChild(tr);
+  });
+}
+
+function reiniciarJuego(){
+  document.getElementById('pantalla-final').style.display='none';
+  seleccionarPartida();nivelActual=0;fotoActual=0;puntuacionTotal=0;
+  document.getElementById('pantalla-juego').style.display='flex';
+  setTimeout(()=>mapaJuego.invalidateSize(),100);
+  cargarFotoActual();
+}
+
+function volverInicio(){
+  document.getElementById('pantalla-final').style.display='none';
+  document.getElementById('nombre-jugador').value='';
+  document.getElementById('btn-jugar').disabled=true;
+  document.getElementById('pantalla-inicio').style.display='flex';
+}
+
+cargarDatos();
+</script>
+</body>
+</html>
